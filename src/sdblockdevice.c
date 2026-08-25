@@ -275,8 +275,8 @@ void _sd_unlock(struct _sd_block_device *device)
 
 #define SD_COMMAND_TIMEOUT                       SD_CMD_TIMEOUT
 #define SD_CMD0_GO_IDLE_STATE_RETRIES            SD_CMD0_IDLE_STATE_RETRIES
-#define SD_DBG                                   1      /*!< 1 - Enable debugging */
-#define SD_CMD_TRACE                             1      /*!< 1 - Enable SD command tracing */
+#define SD_DBG                                   0      /*!< 1 - Enable debugging */
+#define SD_CMD_TRACE                             0      /*!< 1 - Enable SD command tracing */
 
 #define BLOCK_SIZE_HC                            512    /*!< Block size supported for SD card is 512 bytes  */
 #define WRITE_BL_PARTIAL                         0      /*!< Partial block write - Not supported */
