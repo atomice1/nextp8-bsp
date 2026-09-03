@@ -56,7 +56,7 @@ typedef uint64_t sd_size_t;
 #define SD_INIT_FREQUENCY 100000
 #endif
 #ifndef SD_TRX_FREQUENCY
-#define SD_TRX_FREQUENCY  1000000
+#define SD_TRX_FREQUENCY  11000000
 #endif
 #ifndef SD_CRC_ENABLED
 #define SD_CRC_ENABLED 0

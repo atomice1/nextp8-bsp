@@ -25,6 +25,8 @@
 #include "nextp8.h"
 #include "sdblockdevice.h"
 
+#define SPI_FREQUENCY 11000000
+
 int _ignore_sdcard_errors;
 
 #ifdef ROM
@@ -100,7 +102,7 @@ DSTATUS disk_initialize (
     if (pdrv < 0 || pdrv > 1)
         return STA_NODISK;
     if (!sd_initialized[pdrv]) {
-        _sd_construct(&sd[pdrv], pdrv, 1000000, false);
+        _sd_construct(&sd[pdrv], pdrv, SPI_FREQUENCY, false);
         int res = _sd_init(&sd[pdrv]);
         if (res == SD_BLOCK_DEVICE_OK) {
             sd_initialized[pdrv] = true;

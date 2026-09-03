@@ -785,12 +785,12 @@ int _sd_frequency(struct _sd_block_device *this, uint64_t freq)
 // PRIVATE FUNCTIONS
 int _sd_freq(struct _sd_block_device *this)
 {
-    // Max frequency supported is 25MHZ
-    if (this->_transfer_sck <= 25000000) {
+    // Max frequency supported is 11MHZ
+    if (this->_transfer_sck <= 11000000) {
         _spi_frequency(this->_transfer_sck);
         return 0;
     } else {  // TODO: Switch function to be implemented for higher frequency
-        this->_transfer_sck = 25000000;
+        this->_transfer_sck = 11000000;
         _spi_frequency(this->_transfer_sck);
         return -EINVAL;
     }
