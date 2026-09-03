@@ -9,11 +9,11 @@ __DYNAMIC  =  0;
 MEMORY
 {
   rom (rx) : ORIGIN = 0M, LENGTH = 32K
-  ram (rw) : ORIGIN = 32K, LENGTH = 98304
+  ram (rw) : ORIGIN = 32K, LENGTH = 16K
 }
 
 /* Place the stack at the end of memory, unless specified otherwise. */
-PROVIDE (__stack = 131072);
+PROVIDE (__stack = 49152);
 
 SECTIONS
 {

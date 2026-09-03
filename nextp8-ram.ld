@@ -7,7 +7,7 @@ __DYNAMIC  =  0;
 
 MEMORY
 {
-  ram (rwx) : ORIGIN = 128K, LENGTH = 3968K
+  ram (rwx) : ORIGIN = 48K, LENGTH = 4048K
 }
 
 /* Unused */
