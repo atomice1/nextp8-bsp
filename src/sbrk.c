@@ -26,15 +26,16 @@ extern char __end[] __attribute__ ((aligned (4)));
 /* End of heap, if non NULL.  */
 extern void *__heap_limit;
 
+char *__heap = __end;
+
 #define STACK_SIZE 8192
 
 void *
 sbrk (ptrdiff_t nbytes)
 {
-  static char *heap = __end;
   char *end = __heap_limit;
-  char *base = heap;
-  char *new_heap = heap + nbytes;
+  char *base = __heap;
+  char *new_heap = __heap + nbytes;
   
   if (!end)
     {
@@ -47,6 +48,6 @@ sbrk (ptrdiff_t nbytes)
       errno = ENOMEM;
       return (void *)-1;
     }
-  heap = new_heap;
+  __heap = new_heap;
   return base;
 }
