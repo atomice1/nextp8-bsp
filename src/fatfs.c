@@ -74,33 +74,21 @@ static const char *volume_names[2] = {"0:", "1:"};
 void _init_fatfs(void)
 {
   FRESULT res;
+  int boot_vol = 0;
   if (fatfs_initialized)
     return;
   fatfs_initialized = 1;
-  for (int i=0;i<2;++i) {
-    res = f_mount(&fs[i], volume_names[i], 1-i);
-    if (res != FR_OK && !_ignore_sdcard_errors)
-      {
-        if (res == FR_NO_FILESYSTEM)
-          {
-            const char *msg = "No FAT32 filesystem on SD card.";
-            if (i == 0)
-              _fatal_error(msg);
-            else
-              _recoverable_error(msg);
-          }
-        else 
-          {
+  for (int i=0;i<2;++i)
+    {
+      res = f_mount(&fs[i], volume_names[i], 0);
+      if (res != FR_OK)
+        {
 #ifdef ROM
-            _rom_fatal_error("_init_fatfs", res);
+          _rom_fatal_error("_init_fatfs", res);
 #else
-            if (i == 0)
-              _fatal_error("%s: error %d", volume_names[i], res);
-            else
-              _recoverable_error("%s: error %d", volume_names[i], res);
+          _fatal_error("%s: error %d", volume_names[i], res);
 #endif
         }
-      }
     }
 }
 
@@ -207,7 +195,7 @@ DIR *_fatfs_opendir(const char *name)
     {
       if (res == FR_NO_FILESYSTEM)
         {
-          _recoverable_error("No FAT32 filesystem on SD card.");
+          _recoverable_error("No FAT32 filesystem on SD card");
         }
       errno = fresult2errno(res);
       return NULL;
@@ -375,7 +363,12 @@ int _fatfs_open(struct _file *file, const char *filename, int flags, mode_t mode
         {
           if (res == FR_NO_FILESYSTEM)
             {
-              _recoverable_error("No FAT32 filesystem on SD card.");
+              const char *error_message = "No FAT32 filesystem on SD card";
+#ifdef ROM
+              _fatal_error(error_message);
+#else
+              _recoverable_error(error_message);
+#endif
             }
           else
             {

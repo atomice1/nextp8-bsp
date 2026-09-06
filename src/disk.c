@@ -119,22 +119,28 @@ DSTATUS disk_initialize (
                 switch (res) {
                 case SD_BLOCK_DEVICE_ERROR:
                 case SD_BLOCK_DEVICE_ERROR_NO_DEVICE:
-                    error_message = "SD card is missing or not connected.";
+                    error_message = "SD card is missing";
                     break;
                 case SD_BLOCK_DEVICE_ERROR_UNUSABLE:
-                    error_message = "SD Card is unusable.";
+                    error_message = "SD card is unusable";
                     break;
                 case SD_BLOCK_DEVICE_ERROR_NO_RESPONSE:
-                    error_message =  "No response from SD card.";
+                    error_message = "No response from SD card";
                     break;
                 default:
+#ifndef ROM
                     error_message = "unknown SD card error";
-#ifdef ROM
-                    _rom_fatal_error("disk_initialize", res);
 #endif
                     break;
                 }
+#ifdef ROM
+                if (error_message)
+                    _fatal_error(error_message);
+                else
+                    _rom_fatal_error("disk_initialize", res);
+#else
                 _recoverable_error(error_message);
+#endif
                 return STA_NOINIT;
             }
         }
