@@ -94,7 +94,8 @@ void _sd_construct(struct _sd_block_device *,
                    uint64_t hz /* = SD_TRX_FREQUENCY */,
                    bool crc_on /* = SD_CRC_ENABLED */);
 
-void _sd_destruct(struct _sd_block_device *device);
+/** Destroy a block device */
+void _sd_destroy(struct _sd_block_device *device);
 
 /** Initialize a block device
  *
