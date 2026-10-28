@@ -148,26 +148,38 @@ void __attribute__ ((weak)) hardware_init_hook (void)
 
   /* Should we drop into user mode here? */
 
-  MMIO_REG8(_SDSPI_WRITE_ENABLE) = 0x0000;
-  MMIO_REG8(_SDSPI_DIVIDER)      = 0x00FF;
-  MMIO_REG8(_SDSPI_DATA_IN)      = 0x0000;
-  MMIO_REG8(_SDSPI_CHIP_SELECT)  = 0x0003;
-  MMIO_REG8(_VFRONTREQ)           = 0x00;
-  MMIO_REG8(_OVERLAY_CONTROL)     = 0x00;
   MMIO_REG16(_PARAMS)             = 0x0000;
-  MMIO_REG8(_I2C_DATA)            = 0x00;
-  MMIO_REG8(_I2C_CTRL)            = 0x00;
-  MMIO_REG16(_UART_CTRL)          = 0x0000;
-  MMIO_REG8(_UART_DATA)           = 0x00;
-  MMIO_REG16(_UART_BAUD_DIV)      = 95;  // 115200 baud
-  MMIO_REG16(_ESP_CTRL)           = 0x0000;
-  MMIO_REG8(_ESP_DATA)            = 0x00;
-  MMIO_REG16(_ESP_BAUD_DIV)       = 95;  // 115200 baud
-  MMIO_REG16(_DA_CONTROL)         = 0x0000;
-  MMIO_REG16(_DA_PERIOD)          = 0x0000;
   MMIO_REG16(_DEBUG_REG_HI)       = 0x0000;
   MMIO_REG16(_DEBUG_REG_LO)       = 0x0000;
-  MMIO_REG16(_KEYBOARD_EVENT_QUEUE_LO) = 0x00;
+  MMIO_REG8(_OVERLAY_CONTROL)     = 0x00;
+  MMIO_REG8(_VFRONTREQ)           = 0x00;
+  MMIO_REG8(_SDSPI_CHIP_SELECT)   = 0x0003;
+  MMIO_REG8(_SDSPI_DIVIDER)       = 0x00FF;
+  MMIO_REG8(_SDSPI_DATA_IN)       = 0x0000;
+  MMIO_REG8(_SDSPI_WRITE_ENABLE)  = 0x0000;
+  MMIO_REG16(_UART_CTRL)          = 0x0000;
+  MMIO_REG16(_UART_BAUD_DIV)      = 95;  // 115200 baud
+  MMIO_REG8(_UART_DATA)           = 0x00;
+  MMIO_REG16(_ESP_CTRL)           = 0x0000;
+  MMIO_REG16(_ESP_BAUD_DIV)       = 95;  // 115200 baud
+  MMIO_REG8(_ESP_DATA)            = 0x00;
+  MMIO_REG8(_I2C_DATA)            = 0x00;
+  MMIO_REG8(_I2C_CTRL)            = 0x00;
+  MMIO_REG16(_DA_CONTROL)         = 0x0000;
+  MMIO_REG16(_DA_PERIOD)          = 0x0000;
+  MMIO_REG8(_JOYSTICK0_LATCHED)   = 0xff;
+  MMIO_REG8(_JOYSTICK1_LATCHED)   = 0xff;
+  MMIO_REG8(_MOUSE_BUTTONS_LATCHED) = 0xff;
+  volatile uint8_t *keyboard = (volatile uint8_t *)_KEYBOARD_MATRIX_LATCHED;
+  for (int i = 0; i < 32 ; i++)
+    {
+      keyboard[i] = 0;
+    }
+  MMIO_REG8(_SCREEN_TRANSFORM)    = 0x00;
+  MMIO_REG8(_HIGH_COLOUR_MODE)    = 0x00;
+  MMIO_REG16(_KEYBOARD_EVENT_QUEUE_LO) = 0xff;
+  MMIO_REG8(_PS2_LED_STATUS)      = 0x00;
+  MMIO_REG8(_VOLUME_CONTROL)      = 0x80;  // Default volume
   volatile uint8_t *palette0 = (volatile uint8_t *)_PALETTE_BASE;
   for (int i = 0; i < 16; i++)
     {
