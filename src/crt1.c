@@ -21,6 +21,7 @@
 #include "nextp8.h"
 #include "mmio.h"
 #include "version_macros.h"
+#include "postcodes.h"
 
 #define HW_API_VERSION     0
 #define LOADER_API_VERSION 0
@@ -75,12 +76,12 @@ void __start1 (char *initial_stack)
   int argc = 0;
   char **argv = NULL;
 
-  _set_postcode(5);
+  _set_postcode(POSTCODE_HARDWARE_INIT_HOOK);
 
   if (hardware_init_hook)
     hardware_init_hook ();
 
-  _set_postcode(6);
+  _set_postcode(POSTCODE_MEMORY_INIT);
 
   /* Initialize memory */
   if (__data_load != __data_start)
@@ -90,22 +91,16 @@ void __start1 (char *initial_stack)
   __initial_stack = initial_stack;
   __heap_limit = initial_stack - STACK_SIZE;
 
-  _set_postcode(7);
+  _set_postcode(POSTCODE_SOFTWARE_INIT_HOOK);
 
   if (software_init_hook)
     software_init_hook ();
 
-  _set_postcode(8);
+  _set_postcode(POSTCODE_INIT_LIBRARY);
 
   _init ();
 
-  _set_postcode(9);
-
-  /* I'm not sure how useful it is to have a fini_section in an
-     embedded system.  */
-  atexit (_fini);
-
-  _set_postcode(10);
+  _set_postcode(POSTCODE_MAIN_ENTRY);
 
 #ifdef ROM
   argv_storage[0] = "loader.bin";
@@ -128,11 +123,11 @@ void __start1 (char *initial_stack)
 
   ix = main (argc, argv, NULL);
 
-  _set_postcode(62);
+  _set_postcode(POSTCODE_EXIT);
 
   exit (ix);
 
-  _set_postcode(63);
+  _set_postcode(POSTCODE_AFTER_EXIT);
 
   _warm_reset();
 }

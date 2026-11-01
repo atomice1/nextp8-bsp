@@ -16,6 +16,7 @@
 
 	#include "asm.h"
 	#include "nextp8.h"
+	#include "postcodes.h"
 	.text
 
 #ifdef ROM
@@ -28,13 +29,13 @@
 	   free to override this with their own declaration.  */
 	.globl __reset
 	.weak __reset
-__reset:	
+__reset:
 
 	.globl __start
 __start:
 	/* Update POST code */
 	move.l IMM(_POST_CODE),a0
-	moveb #4,a0@
+	moveb #POSTCODE_START,a0@
 
 #ifdef ROM
     /* Initialize stack */
