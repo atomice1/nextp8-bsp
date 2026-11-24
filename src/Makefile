@@ -84,6 +84,6 @@ $(NEXTP8_BSP): $(OBJS) $(IO_OBJS) $(FATFS_SPI_OBJS) $(ISR_OBJS)
 $(CRT0): crt0.S
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-.PHONE: clean
+.PHONY: clean
 clean:
 	rm -f *.a *.o
