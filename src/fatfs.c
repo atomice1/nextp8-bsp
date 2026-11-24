@@ -277,7 +277,7 @@ int _fatfs_stat (const char *__restrict filename, struct stat *__restrict buf)
     }
   buf->st_dev = 0;
   buf->st_ino = 0;
-  buf->st_mode = ((info.fattrib & AM_RDO) ? 0444 : 0666) | ((info.fattrib & AM_DIR) ? 0040111 : 0);
+  buf->st_mode = ((info.fattrib & AM_RDO) ? 0444 : 0666) | ((info.fattrib & AM_DIR) ? (S_IFDIR | 0111) : S_IFREG);
   buf->st_nlink = 1;
   buf->st_uid = 0;
   buf->st_gid = 0;
