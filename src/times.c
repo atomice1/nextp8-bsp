@@ -21,9 +21,12 @@
 clock_t times(struct tms *buf)
 {
     uint64_t now = MMIO_REG64(_UTIMER_1MHZ);
-    buf->tms_utime = now / (UINT64_C(1000000) / CLOCKS_PER_SEC);
-    buf->tms_stime = now / (UINT64_C(1000000) / CLOCKS_PER_SEC);
-    buf->tms_cutime = now / (UINT64_C(1000000) / CLOCKS_PER_SEC);
-    buf->tms_cstime = now / (UINT64_C(1000000) / CLOCKS_PER_SEC);
-    return 0;
+    clock_t ticks = now / (UINT64_C(1000000) / CLOCKS_PER_SEC);
+    /* All CPU time is attributed to the user; newlib's clock() sums all
+       four fields, so the others must be zero. */
+    buf->tms_utime = ticks;
+    buf->tms_stime = 0;
+    buf->tms_cutime = 0;
+    buf->tms_cstime = 0;
+    return ticks;
 }
