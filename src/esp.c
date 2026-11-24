@@ -190,6 +190,10 @@ int _esp_wait_for_prompt(const char *prompt, unsigned timeout_us)
 
     while (pos < prompt_len) {
         uint64_t elapsed = MMIO_REG64(_UTIMER_1MHZ) - start_time;
+        if (elapsed >= timeout_us) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
         if (_esp_read_byte(&ch, timeout_us - elapsed) < 0) {
             return -1;
         }
