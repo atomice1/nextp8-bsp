@@ -141,8 +141,8 @@ DSTATUS disk_initialize (
 #else
                 _recoverable_error(error_message);
 #endif
-                return STA_NOINIT;
             }
+            return STA_NOINIT;
         }
     }
     return RES_OK;
