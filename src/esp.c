@@ -198,10 +198,17 @@ int _esp_wait_for_prompt(const char *prompt, unsigned timeout_us)
             return -1;
         }
 
+        /* On a mismatch, fall back to the longest prefix of the prompt
+           that is still a suffix of the bytes matched so far, so that
+           e.g. ">> " is recognised when waiting for "> ". */
+        while (pos > 0 && ch != prompt[pos]) {
+            size_t k = pos - 1;
+            while (k > 0 && memcmp(prompt, prompt + pos - k, k) != 0)
+                k--;
+            pos = k;
+        }
         if (ch == prompt[pos]) {
             pos++;
-        } else {
-            pos = 0;
         }
     }
 
