@@ -36,5 +36,6 @@
 
 int stat (const char *__restrict filename, struct stat *__restrict buf)
 {
+  _init_fatfs();
   return _fatfs_stat(filename, buf);
 }

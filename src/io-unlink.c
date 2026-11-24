@@ -32,5 +32,6 @@
 
 int unlink (const char *path)
 {
+  _init_fatfs();
   return _fatfs_unlink(path);
 }

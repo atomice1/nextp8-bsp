@@ -17,5 +17,6 @@
 
 int mkdir(const char *pathname, mode_t mode)
 {
+  _init_fatfs();
   return _fatfs_mkdir(pathname, mode);
 }

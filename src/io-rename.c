@@ -34,5 +34,6 @@
 
 int _rename (const char *oldpath, const char *newpath)
 {
+  _init_fatfs();
   return _fatfs_rename(oldpath, newpath);
 }
