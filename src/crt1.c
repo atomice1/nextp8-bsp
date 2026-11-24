@@ -54,16 +54,22 @@ extern int main (int, char **, char **);
 
 static char *argv_storage[33];
 
+/* The command line is a sequence of NUL-terminated arguments, ending with
+   an empty argument or the end of the cmdline field. */
 static int decode_cmdline(char **argv_out, int max_args)
 {
     int argc = 0;
     char *p = _config_data->cmdline;
+    char *end = p + sizeof(_config_data->cmdline);
 
-    while (*p != '\0' && argc < max_args) {
+    while (p < end && *p != '\0' && argc < max_args) {
+        char *q = p;
+        while (q < end && *q != '\0')
+            q++;
+        if (q == end)
+            break;  /* ignore an argument that is not NUL-terminated */
         argv_out[argc++] = p;
-        while (*p != '\0')
-            p++;
-        p++;
+        p = q + 1;
     }
 
     return argc;
