@@ -1176,7 +1176,7 @@ sd_size_t _sd_sectors(struct _sd_block_device *this)
 
         case 1:
             hc_c_size = ext_bits(csd, 69, 48);            // device size : C_SIZE : [69:48]
-            capacity = (hc_c_size + 1) << 19;
+            capacity = (sd_size_t)(hc_c_size + 1) << 19;
             blocks = capacity / _block_size;
             debug_if(SD_DBG, "SDHC/SDXC Card: hc_c_size: %" PRIu32 " \n", hc_c_size);
             debug_if(SD_DBG, "Block size: %" PRIu32 " \n", _block_size);
