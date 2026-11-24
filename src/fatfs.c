@@ -230,7 +230,7 @@ static ssize_t fatfs_read(struct _file *file, void *buf, size_t count)
   if (res != FR_OK)
     {
 #ifdef ROM
-      _rom_fatal_error("_init_fatfs", res);
+      _rom_fatal_error("fatfs_read", res);
 #endif
       errno = fresult2errno(res);
       return -1;
