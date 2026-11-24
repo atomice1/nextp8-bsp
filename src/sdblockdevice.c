@@ -616,6 +616,7 @@ int _sd_program(struct _sd_block_device *this, const void *b, sd_addr_t addr, sd
             response = _sd_write(this, buffer, SPI_START_BLK_MUL_WRITE, _block_size);
             if (response != SPI_DATA_ACCEPTED) {
                 debug_if(SD_DBG, "Multiple Block Write failed: 0x%x \n", response);
+                status = SD_BLOCK_DEVICE_ERROR_WRITE;
                 break;
             }
             buffer += _block_size;
