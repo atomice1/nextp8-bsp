@@ -116,7 +116,7 @@ void __start1 (char *initial_stack)
 #endif
 
   if (_config_data && _config_data->cmdline[0] != '\0')
-    argc += decode_cmdline(&argv_storage[argc], sizeof(argv_storage)/sizeof(argv_storage[0]) - argc);
+    argc += decode_cmdline(&argv_storage[argc], sizeof(argv_storage)/sizeof(argv_storage[0]) - 1 - argc);
 
   if (argc > 0)
     argv = argv_storage;
