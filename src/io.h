@@ -42,6 +42,7 @@ struct _file_ops {
 
 struct _file {
   struct _file_ops *ops;
+  int flags;                    /* open() flags */
   union {
     int stdio;
     FIL fil;

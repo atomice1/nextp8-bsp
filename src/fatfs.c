@@ -67,6 +67,9 @@ int fresult2errno(FRESULT fr) {
     }
 }
 
+/* FatFs's internal "file has been modified" flag (FA_MODIFIED in ff.c). */
+#define FATFS_FA_MODIFIED 0x40
+
 static int fatfs_initialized;
 static FATFS fs[2];
 static const char *volume_names[2] = {"0:", "1:"};
@@ -323,6 +326,16 @@ static ssize_t fatfs_write(struct _file *file, const void *buf, size_t count)
 #else
   FRESULT res;
   unsigned bytes_written = 0;
+  if (file->flags & O_APPEND)
+    {
+      /* POSIX: the offset is set to the end of the file before each write. */
+      res = f_lseek(&file->fil, f_size(&file->fil));
+      if (res != FR_OK)
+        {
+          errno = fresult2errno(res);
+          return -1;
+        }
+    }
   res = f_write(&file->fil, buf, count, &bytes_written);
   if (res != FR_OK)
     {
@@ -345,20 +358,21 @@ int _fatfs_open(struct _file *file, const char *filename, int flags, mode_t mode
   FRESULT res;
   _init_fatfs();
   memset(&file->fil, 0, sizeof(file->fil));
-  int f_mode = 0;
-  if ((flags & (O_CREAT | O_APPEND)) == (O_CREAT | O_APPEND))
-    f_mode |= FA_OPEN_APPEND;
-  else if ((flags & (O_CREAT | O_TRUNC)) == (O_CREAT | O_TRUNC))
-    f_mode |= FA_CREATE_ALWAYS;
-  else if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL))
-    f_mode |= FA_CREATE_NEW;
-  else if ((flags & O_CREAT) == O_CREAT)
-    f_mode |= FA_OPEN_ALWAYS;
+  int accmode = flags & O_ACCMODE;
+  int f_mode;
+  /* O_TRUNC is applied with f_truncate() after opening rather than with
+     FA_CREATE_ALWAYS, because FA_CREATE_ALWAYS also resets the file's
+     attributes and creation time, whereas POSIX requires the mode to be
+     left unchanged. O_APPEND is applied on each write. */
+  if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL))
+    f_mode = FA_CREATE_NEW;
+  else if (flags & O_CREAT)
+    f_mode = FA_OPEN_ALWAYS;
   else
-    f_mode |= FA_OPEN_EXISTING;
-  if ((flags & O_RDWR) == O_RDWR)
+    f_mode = FA_OPEN_EXISTING;
+  if (accmode == O_RDWR)
     f_mode |= FA_READ | FA_WRITE;
-  else if ((flags & O_WRONLY) == O_WRONLY)
+  else if (accmode == O_WRONLY)
     f_mode |= FA_WRITE;
   else
     f_mode |= FA_READ;
@@ -387,6 +401,25 @@ int _fatfs_open(struct _file *file, const char *filename, int flags, mode_t mode
       errno = fresult2errno(res);
       return -1;
     }
+#ifndef ROM
+  /* POSIX leaves O_TRUNC with O_RDONLY undefined; ignore it in that case. */
+  if ((flags & O_TRUNC) && (f_mode & FA_WRITE))
+    {
+      res = f_truncate(&file->fil);
+      if (res != FR_OK)
+        {
+          f_close(&file->fil);
+          errno = fresult2errno(res);
+          return -1;
+        }
+      /* f_truncate() does nothing to a file that is already empty, but
+         POSIX still requires st_mtime and st_ctime to be updated. Set
+         FatFs's (private) FA_MODIFIED flag so that f_sync()/f_close()
+         update the modification time. */
+      file->fil.flag |= FATFS_FA_MODIFIED;
+    }
+#endif
+  file->flags = flags;
   file->ops = &fatfs_ops;
   return 0;
 }
