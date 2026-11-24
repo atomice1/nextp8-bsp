@@ -28,7 +28,11 @@ void __attribute__ ((noreturn)) _exit (int code)
   if (code != 0)
     {
       if (last_error)
+#ifdef ROM
         _fatal_error(last_error);
+#else
+        _fatal_error("%s", last_error);
+#endif
       else
         _fatal_error("fatal error");
     }
