@@ -15,18 +15,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "nextp8.h"
+#include "mmio.h"
 
 void _wait_for_any_key(void)
 {
     bool key_pressed = false;
     do {
         for (int i=0;i<32;++i) {
-            if (*(uint8_t *)(_KEYBOARD_MATRIX + i) != 0)
+            if (MMIO_REG8(_KEYBOARD_MATRIX + i) != 0)
                 key_pressed = true;
         }
-        if (*(uint8_t *)_JOYSTICK0 != 0)
+        if (MMIO_REG8(_JOYSTICK0) != 0)
             key_pressed = true;
-        if (*(uint8_t *)_JOYSTICK1 != 0)
+        if (MMIO_REG8(_JOYSTICK1) != 0)
             key_pressed = true;
     } while (!key_pressed);
 }
