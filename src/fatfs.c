@@ -190,9 +190,15 @@ DIR *_fatfs_opendir(const char *name)
   assert(sizeof(FILINFO) == sizeof(struct dirent));
 #endif
   ret = calloc(1, sizeof(DIR) + sizeof(struct dirent));
+  if (ret == NULL)
+    {
+      errno = ENOMEM;
+      return NULL;
+    }
   res = f_opendir(ret, name);
   if (res != FR_OK)
     {
+      free(ret);
       if (res == FR_NO_FILESYSTEM)
         {
           _recoverable_error("No FAT32 filesystem on SD card");
