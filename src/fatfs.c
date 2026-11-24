@@ -6,6 +6,7 @@
 #include <dirent.h>
 #undef DIR
 #include <errno.h>
+#include <stdbool.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,6 +71,16 @@ int fresult2errno(FRESULT fr) {
 /* FatFs's internal "file has been modified" flag (FA_MODIFIED in ff.c). */
 #define FATFS_FA_MODIFIED 0x40
 
+#ifndef ROM
+/* Directory stream returned by opendir(). The FatFs DIR must come first so
+   that the DIR * handed to callers points at the start of the block. */
+struct fatfs_dir {
+  DIR dir;
+  struct dirent dirent;
+  bool dotdot_returned;  /* the synthesised ".." entry has been returned */
+};
+#endif
+
 static int fatfs_initialized;
 static FATFS fs[2];
 static const char *volume_names[2] = {"0:", "1:"};
@@ -131,13 +142,14 @@ int _fatfs_closedir(DIR *dirp)
   errno = ENOSYS;
   return -1;
 #else
-  FRESULT res = f_closedir(dirp);
+  struct fatfs_dir *d = (struct fatfs_dir *)dirp;
+  FRESULT res = f_closedir(&d->dir);
   if (res != FR_OK)
     {
       errno = fresult2errno(res);
       return -1;
     }
-  free(dirp);
+  free(d);
   return 0;
 #endif
 }
@@ -187,18 +199,15 @@ DIR *_fatfs_opendir(const char *name)
   return NULL;
 #else
   FRESULT res;
-  DIR *ret;
-#ifndef ROM
-  assert(sizeof(DIR) == sizeof(DIRENT_DIR));
+  struct fatfs_dir *ret;
   assert(sizeof(FILINFO) == sizeof(struct dirent));
-#endif
-  ret = calloc(1, sizeof(DIR) + sizeof(struct dirent));
+  ret = calloc(1, sizeof(*ret));
   if (ret == NULL)
     {
       errno = ENOMEM;
       return NULL;
     }
-  res = f_opendir(ret, name);
+  res = f_opendir(&ret->dir, name);
   if (res != FR_OK)
     {
       free(ret);
@@ -209,7 +218,7 @@ DIR *_fatfs_opendir(const char *name)
       errno = fresult2errno(res);
       return NULL;
     }
-  return ret;
+  return &ret->dir;
 #endif
 }
 
@@ -235,18 +244,23 @@ struct dirent *_fatfs_readdir(DIR *dirp)
   errno = ENOSYS;
   return NULL;
 #else
-  struct dirent *dirent = (struct dirent *)(dirp + 1);
-  if (dirent->d_name[0] == '\0') {
+  struct fatfs_dir *d = (struct fatfs_dir *)dirp;
+  struct dirent *dirent = &d->dirent;
+  if (!d->dotdot_returned) {
+    /* FatFs does not return dot entries, so synthesise ".." first. */
+    d->dotdot_returned = true;
     strcpy(dirent->d_name, "..");
     dirent->d_attrib = AM_DIR;
     return dirent;
   }
-  FRESULT res = f_readdir(dirp, (FILINFO *)dirent);
+  FRESULT res = f_readdir(&d->dir, (FILINFO *)dirent);
   if (res != FR_OK)
     {
       errno = fresult2errno(res);
       return NULL;
     }
+  /* End of the directory: return NULL without changing errno. FatFs keeps
+     returning end of directory on later calls. */
   if (dirent->d_name[0] == '\0')
     return NULL;
   return dirent;
