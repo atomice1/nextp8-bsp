@@ -18,8 +18,8 @@
 #include "version_macros.h"
 
 #define API_VERSION   0
-#define MAJOR_VERSION 0
-#define MINOR_VERSION 1
+#define MAJOR_VERSION 1
+#define MINOR_VERSION 0
 #define PATCH_VERSION 0
 
 uint32_t _bsp_version = _MAKE_VERSION(API_VERSION, MAJOR_VERSION, MINOR_VERSION, PATCH_VERSION);
