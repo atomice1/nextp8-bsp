@@ -83,7 +83,7 @@ struct fatfs_dir {
 
 static int fatfs_initialized;
 static FATFS fs[2];
-static const char *volume_names[2] = {"0:", "1:"};
+const char* VolumeStr[FF_VOLUMES] = {"D", "C"};
 
 void _init_fatfs(void)
 {
@@ -92,15 +92,16 @@ void _init_fatfs(void)
   if (fatfs_initialized)
     return;
   fatfs_initialized = 1;
-  for (int i=0;i<2;++i)
+  for (int i=0;i<FF_VOLUMES;++i)
     {
-      res = f_mount(&fs[i], volume_names[i], 0);
+      char volume_name[3] = {VolumeStr[i][0], ':', '\0'};
+      res = f_mount(&fs[i], volume_name, 0);
       if (res != FR_OK)
         {
 #ifdef ROM
           _rom_fatal_error("_init_fatfs", res);
 #else
-          _fatal_error("%s: error %d", volume_names[i], res);
+          _fatal_error("%s: error %d", volume_name, res);
 #endif
         }
     }
