@@ -39,6 +39,9 @@
 /* ESP8266 initialization state */
 static bool esp_initialized = false;
 
+/* Total bytes received from the ESP8266 since boot (wraps around) */
+uint32_t _esp_rx_bytes = 0;
+
 #ifdef ESP_DEBUG
 /* Direction of the last byte echoed (false = read, true = write) */
 static bool esp_debug_write_direction = false;
@@ -138,6 +141,7 @@ int _esp_read_byte(unsigned char *byte, unsigned timeout_us)
             MMIO_REG8(_ESP_CTRL) = 0;
 
             ESP_DEBUG_ECHO_BYTE(false, *byte);
+            _esp_rx_bytes++;
 
             return 0;
         }

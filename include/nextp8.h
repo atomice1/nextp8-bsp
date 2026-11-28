@@ -233,6 +233,8 @@ extern int _esp_wait_for_prompt(const char *prompt, unsigned timeout_us);
 extern int _esp_wait_for_response(const char *expected_response, unsigned timeout_us);
 extern int _esp_write_byte(unsigned char byte);
 extern int _esp_write_string(const char *str);
+/* Total bytes received from the ESP8266 since boot (wraps around) */
+extern uint32_t _esp_rx_bytes;
 extern int _esp_init(void);
 extern int _esp_set_baud_rate(void);
 extern void _flip(void);
