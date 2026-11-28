@@ -228,6 +228,7 @@ extern int _esp_wait_for_response(const char *expected_response, unsigned timeou
 extern int _esp_write_byte(unsigned char byte);
 extern int _esp_write_string(const char *str);
 extern int _esp_init(void);
+extern int _esp_set_baud_rate(void);
 extern void _flip(void);
 extern uint32_t get_bsp_version(void);
 extern void __attribute__ ((noreturn)) _halt(void);

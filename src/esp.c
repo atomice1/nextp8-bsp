@@ -215,6 +215,367 @@ int _esp_wait_for_prompt(const char *prompt, unsigned timeout_us)
     return 0;
 }
 
+/* ------------------------------------------------------------------------
+ * Baud rate synchronisation
+ *
+ * The ESP8266 may be at any UART rate when we first talk to it (factory
+ * default, or changed by an earlier program).  _esp_set_baud_rate() finds the
+ * current rate, centres the host UART on it, commands 115,200 bps with
+ * AT+UART_CUR (falling back to AT+UART_DEF / AT+UART), then re-detects at
+ * 115,200.  See ESP8266_BAUD_RATE_SYNC.md in nextp8-dev.
+ * ------------------------------------------------------------------------ */
+
+/* ESP UART reference clock: clk_sys, 11 MHz.  The bit period is
+   ESP_BAUD_DIV clk_sys cycles. */
+#define ESP_UART_CLOCK       11000000UL
+#define ESP_TARGET_BPS       115200UL
+#define ESP_DIV_MIN          5
+#define ESP_DIV_MAX          32767      /* 15-bit register: ~336 bps */
+
+/* Fixed allowance for the firmware to start responding (microseconds).
+   The guide uses 5 ms; the first character gets more time (see §3.4). */
+#define ESP_FW_RESPONSE_US   5000
+#define ESP_FIRST_CHAR_US    50000
+
+/* The UART bit counters count up and only reload on equality, so lowering
+   the divisor below the current count makes them wrap (at most 2^16 cycles
+   of clk_sys, ~6 ms) before the new rate takes effect. */
+#define ESP_DIV_SETTLE_US    6000
+
+#define ESP_SYNC_LINE_SIZE   64
+
+static unsigned esp_cur_div = 95;
+static unsigned long esp_cur_bps = ESP_UART_CLOCK / 95;
+static unsigned esp_tx_pending;           /* bytes sent since last divisor change */
+static uint64_t esp_tx_last_us;
+static bool esp_rx_seen;                  /* any byte received during detection */
+
+static unsigned esp_divisor(unsigned long bps)
+{
+    unsigned long d = (ESP_UART_CLOCK + bps / 2) / bps;
+    if (d < ESP_DIV_MIN) d = ESP_DIV_MIN;
+    if (d > ESP_DIV_MAX) d = ESP_DIV_MAX;
+    return (unsigned)d;
+}
+
+static unsigned long esp_bps(unsigned div)
+{
+    return ESP_UART_CLOCK / div;
+}
+
+static uint64_t esp_now_us(void)
+{
+    return MMIO_REG64(_UTIMER_1MHZ);
+}
+
+static void esp_delay_us(uint64_t us)
+{
+    uint64_t start = esp_now_us();
+    while (esp_now_us() - start < us) { }
+}
+
+/* Inter-character timeout at the current rate: 20 bit periods plus a fixed
+   firmware allowance. */
+static unsigned esp_char_timeout_us(void)
+{
+    return (unsigned)(20000000UL / esp_cur_bps) + ESP_FW_RESPONSE_US;
+}
+
+static void esp_tx(const char *str)
+{
+    size_t n = strlen(str);
+    _esp_write_string(str);
+    esp_tx_pending += n;
+    esp_tx_last_us = esp_now_us();
+}
+
+/* Program the host divisor.  Waits for bytes already queued at the old rate
+   to leave the TX FIFO first, so the ESP does not receive a truncated frame. */
+static void esp_set_div(unsigned div)
+{
+    if (div < ESP_DIV_MIN) div = ESP_DIV_MIN;
+    if (div > ESP_DIV_MAX) div = ESP_DIV_MAX;
+    if (esp_tx_pending) {
+        /* 10 bits per byte, plus one spare character. */
+        uint64_t drain_us = (uint64_t)(esp_tx_pending + 1) * 10000000UL / esp_cur_bps;
+        uint64_t since = esp_now_us() - esp_tx_last_us;
+        if (since < drain_us)
+            esp_delay_us(drain_us - since);
+        esp_tx_pending = 0;
+    }
+    if (div == esp_cur_div)
+        return;
+    MMIO_REG16(_ESP_BAUD_DIV) = div;
+    if (div < esp_cur_div)
+        esp_delay_us(ESP_DIV_SETTLE_US);
+    esp_cur_div = div;
+    esp_cur_bps = esp_bps(div);
+}
+
+/* Read one line (terminated by '\n') into buf, with the '\r\n' stripped.
+   The timeout applies between characters; the first character gets
+   first_us.  Returns 1 for a complete line, 0 on timeout (buf holds any
+   partial line), 2 if the buffer filled before '\n'. */
+static int esp_readline(char *buf, size_t size, unsigned first_us)
+{
+    size_t pos = 0;
+    unsigned timeout = first_us;
+    unsigned char ch;
+
+    buf[0] = '\0';
+    for (;;) {
+        if (_esp_read_byte(&ch, timeout) < 0)
+            return 0;
+        esp_rx_seen = true;
+        timeout = esp_char_timeout_us();
+        if (ch == '\n') {
+            if (pos > 0 && buf[pos - 1] == '\r')
+                pos--;
+            buf[pos] = '\0';
+            return 1;
+        }
+        buf[pos++] = ch;
+        buf[pos] = '\0';
+        if (pos >= size - 1)
+            return 2;
+    }
+}
+
+/* Discard everything until the line goes quiet. */
+static void esp_flush(unsigned first_us)
+{
+    char buf[ESP_SYNC_LINE_SIZE];
+    while (esp_readline(buf, sizeof(buf), first_us) != 0)
+        first_us = esp_char_timeout_us();
+}
+
+/* Read lines until the line goes quiet.  Returns true if the final status
+   line (OK / ERROR / FAIL) was OK.  Echoes, blank lines, garbage and
+   unsolicited messages such as "WIFI GOT IP" are ignored. */
+static bool esp_response_ok(void)
+{
+    char buf[ESP_SYNC_LINE_SIZE];
+    bool ok = false;
+    unsigned first = ESP_FIRST_CHAR_US + esp_char_timeout_us();
+    int r;
+
+    while ((r = esp_readline(buf, sizeof(buf), first)) != 0) {
+        first = esp_char_timeout_us();
+        if (r != 1)
+            continue;
+        if (strcmp(buf, "OK") == 0)
+            ok = true;
+        else if (strcmp(buf, "ERROR") == 0 || strcmp(buf, "FAIL") == 0)
+            ok = false;
+    }
+    return ok;
+}
+
+/* Send a command with a leading line terminator (to close any garbage
+   already in the ESP's line buffer) and check the final status. */
+static bool esp_command_ok(const char *cmd)
+{
+    esp_tx("\r\n");
+    esp_tx(cmd);
+    esp_tx("\r\n");
+    return esp_response_ok();
+}
+
+/* Probe at the given divisor. */
+static bool esp_test_div(unsigned div)
+{
+    esp_set_div(div);
+    return esp_command_ok("AT");
+}
+
+/* Ask the ESP for its actual rate.  Returns 0 if not supported. */
+static unsigned long esp_query_bps(const char *cmd, const char *prefix)
+{
+    char buf[ESP_SYNC_LINE_SIZE];
+    size_t plen = strlen(prefix);
+    unsigned long bps = 0;
+    unsigned first = ESP_FIRST_CHAR_US + esp_char_timeout_us();
+    int r;
+
+    esp_flush(esp_char_timeout_us());
+    esp_tx("\r\n");
+    esp_tx(cmd);
+    esp_tx("\r\n");
+    while ((r = esp_readline(buf, sizeof(buf), first)) != 0) {
+        first = esp_char_timeout_us();
+        if (r == 1 && bps == 0 && strncmp(buf, prefix, plen) == 0) {
+            const char *p = buf + plen;
+            unsigned long v = 0;
+            while (*p >= '0' && *p <= '9')
+                v = v * 10 + (unsigned long)(*p++ - '0');
+            bps = v;
+        }
+    }
+    return bps;
+}
+
+/* Binary search in divisor space for the edge of the working window,
+   starting from a known-good and a known-bad divisor. */
+static unsigned esp_bsearch_edge(unsigned good, unsigned bad)
+{
+    while (good != bad && good + 1 != bad && bad + 1 != good) {
+        unsigned next = (good + bad) / 2;
+        if (esp_test_div(next))
+            good = next;
+        else
+            bad = next;
+    }
+    return good;
+}
+
+/* Centre the host on the ESP's actual rate, given a working divisor.
+   Leaves the host programmed with the result. */
+static void esp_finetune(unsigned div)
+{
+    unsigned long bps;
+
+    esp_set_div(div);
+    bps = esp_query_bps("AT+UART_CUR?", "+UART_CUR:");
+    if (bps == 0)
+        bps = esp_query_bps("AT+UART?", "+UART:");
+    if (bps != 0) {
+        unsigned d = esp_divisor(bps);
+        /* Only trust the report if it is close to where we found it. */
+        if (d * 5 >= div * 4 && d * 4 <= div * 5) {
+            esp_set_div(d);
+            if (esp_command_ok("AT"))
+                return;
+        }
+    }
+
+    /* No usable query: measure both edges and take the midpoint. */
+    {
+        unsigned lo_bad = div * 4 / 5;
+        unsigned hi_bad = div * 5 / 4;
+        unsigned lo, hi;
+        if (lo_bad < ESP_DIV_MIN) lo_bad = ESP_DIV_MIN;
+        if (hi_bad > ESP_DIV_MAX) hi_bad = ESP_DIV_MAX;
+        lo = esp_bsearch_edge(div, lo_bad);
+        hi = esp_bsearch_edge(div, hi_bad);
+        esp_set_div((lo + hi) / 2);
+    }
+}
+
+/* Find a divisor at which the ESP answers.  Returns 0 if none found. */
+static unsigned esp_detect(unsigned long guess)
+{
+    static const unsigned long common[] = {
+        115200, 9600, 2000000, 1000000, 1152000, 57600, 19200, 31250, 74880
+    };
+    static const unsigned long ranges[][2] = {
+        { 1000000, 2000000 },
+        {  115200, 1000000 },
+        {     336,   19200 },
+        {   19200,  115200 },
+    };
+    unsigned i;
+
+    if (guess && esp_test_div(esp_divisor(guess)))
+        return esp_cur_div;
+
+    for (i = 0; i < sizeof(common) / sizeof(common[0]); i++) {
+        if (common[i] == guess)
+            continue;
+        if (esp_test_div(esp_divisor(common[i])))
+            return esp_cur_div;
+    }
+
+    /* At a wrong rate the ESP still answers our garbage with garbage.
+       Complete silence means there is no ESP: skip the long sweep. */
+    if (!esp_rx_seen)
+        return 0;
+
+    for (i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
+        unsigned long bps = ranges[i][1];
+        unsigned last = 0;
+        while (bps >= ranges[i][0]) {
+            unsigned d = esp_divisor(bps);
+            if (d != last) {
+                last = d;
+                if (esp_test_div(d))
+                    return d;
+            }
+            bps = bps * 80 / 81;
+        }
+    }
+    return 0;
+}
+
+/* Detect and fine-tune.  Returns true if the ESP answers afterwards. */
+static bool esp_detect_and_tune(unsigned long guess)
+{
+    unsigned div = esp_detect(guess);
+    if (div == 0)
+        return false;
+    esp_finetune(div);
+    return true;
+}
+
+static bool esp_div_is_target(unsigned div)
+{
+    /* Within ~1% of the target: no point changing anything. */
+    unsigned target = esp_divisor(ESP_TARGET_BPS);
+    unsigned diff = div > target ? div - target : target - div;
+    return diff * 100 <= target;
+}
+
+/* Bring the ESP8266 and the host UART to 115,200 bps 8N1.
+   Returns 0 on success; on failure the host is left at 115,200 and
+   -1 is returned with errno set to ENODEV. */
+int _esp_set_baud_rate(void)
+{
+    static const char *const set_cmds[] = {
+        "AT+UART_CUR=115200,8,1,0,0",
+        "AT+UART_DEF=115200,8,1,0,0",
+        "AT+UART=115200,8,1,0,0",
+    };
+    bool sent = false;
+    unsigned i;
+
+    /* ESP_BAUD_DIV is write-only.  esp_cur_div tracks it (95 after reset);
+       write it anyway so the host and our bookkeeping agree. */
+    esp_tx_pending = 0;
+    MMIO_REG16(_ESP_BAUD_DIV) = esp_cur_div;
+    esp_cur_bps = esp_bps(esp_cur_div);
+    esp_rx_seen = false;
+
+    /* Discard boot noise and stale replies, using the slowest timeout. */
+    esp_flush(ESP_FIRST_CHAR_US + 20000000UL / 336);
+
+    if (!esp_detect_and_tune(ESP_TARGET_BPS))
+        goto fail;
+
+    if (esp_div_is_target(esp_cur_div))
+        return 0;
+
+    /* Command the change.  The OK comes back at the old rate. */
+    if (!esp_command_ok("AT"))
+        goto fail;
+    for (i = 0; i < sizeof(set_cmds) / sizeof(set_cmds[0]); i++) {
+        if (esp_command_ok(set_cmds[i])) {
+            sent = true;
+            break;
+        }
+    }
+    if (!sent)
+        goto fail;
+
+    /* Move the host and verify (and re-centre) at the new rate. */
+    if (esp_detect_and_tune(ESP_TARGET_BPS) && esp_div_is_target(esp_cur_div))
+        return 0;
+
+fail:
+    esp_set_div(esp_divisor(ESP_TARGET_BPS));
+    esp_flush(esp_char_timeout_us());
+    errno = ENODEV;
+    return -1;
+}
+
 /* Initialize ESP8266 module */
 int _esp_init(void)
 {
@@ -222,8 +583,10 @@ int _esp_init(void)
         return 0;
     }
 
-    /* Set baud rate to 115200 (assuming 11MHz system clock) */
-    MMIO_REG16(_ESP_BAUD_DIV) = 95;
+    /* Find the ESP's current rate and bring it (and us) to 115200 */
+    if (_esp_set_baud_rate() < 0) {
+        return -1;
+    }
 
     /* Test AT communication */
     if (_esp_send_at_command("AT", "OK", AT_TIMEOUT_US) < 0) {
