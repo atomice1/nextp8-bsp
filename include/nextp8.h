@@ -203,8 +203,14 @@ struct _config_data {
     char core_path[32];            // +32..63 null-terminated path of the core
     uint8_t reserved2[32];         // +64..95 reserved for future use
     char cmdline[159];             // +96..254 pre-parsed command line arguments
-    uint8_t exit_action;           // +255 exit action (0=restart, 1=shutdown)
+    uint8_t exit_action;           // +255 exit action (_EXIT_ACTION_SHUTDOWN=shutdown, anything else=restart)
 } __attribute__((packed));
+
+/* exit_action value that requests a shutdown on exit.  This is a sentinel
+   rather than 1 so that whatever happens to be in byte +255 of the config
+   page is unlikely to request a shutdown by accident.  Any other value
+   means restart. */
+#define _EXIT_ACTION_SHUTDOWN 0x5D
 
 extern uint32_t _bsp_timestamp;
 extern uint32_t _bsp_version;

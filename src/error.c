@@ -30,7 +30,7 @@ static void _show_message_common(enum message_type message_type, const char *mes
   _uart_write(message, strlen(message));
   _uart_write("\n", 1);
 
-  if (_config_data && _config_data->exit_action == 1)
+  if (_config_data && _config_data->exit_action == _EXIT_ACTION_SHUTDOWN)
     return;
 
   int vfront = *(uint8_t *)_VFRONT;
@@ -78,7 +78,7 @@ void __attribute__ ((noreturn)) _fatal_error(const char *format, ...)
   va_end(ap);
 #endif
   _show_message_common(FATAL_ERROR, message);
-  if (_config_data && _config_data->exit_action == 1)
+  if (_config_data && _config_data->exit_action == _EXIT_ACTION_SHUTDOWN)
     {
       _shutdown();
     }

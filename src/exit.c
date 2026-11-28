@@ -39,7 +39,7 @@ void __attribute__ ((noreturn)) _exit (int code)
   else
     {
 #ifdef ROM
-      if (_config_data && _config_data->exit_action == 1)
+      if (_config_data && _config_data->exit_action == _EXIT_ACTION_SHUTDOWN)
         {
           _shutdown();
         }
@@ -48,7 +48,7 @@ void __attribute__ ((noreturn)) _exit (int code)
           _warm_reset();
         }
 #else
-      if (_config_data && _config_data->exit_action == 1)
+      if (_config_data && _config_data->exit_action == _EXIT_ACTION_SHUTDOWN)
         {
           _shutdown();
         }
