@@ -235,6 +235,7 @@ extern void __attribute__ ((noreturn)) _halt(void);
 #ifndef ROM
 extern void __attribute__ ((noreturn)) _restart(void);
 #endif
+extern void _uart_putchar(char c);
 extern void _uart_write(const char *buf, size_t count);
 extern void _wait_for_any_key(void);
 extern void __attribute__ ((noreturn)) _warm_reset(void);

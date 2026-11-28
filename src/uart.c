@@ -17,17 +17,19 @@
 #include "nextp8.h"
 #include "mmio.h"
 
+void _uart_putchar(char c)
+{
+  MMIO_REG8(_UART_DATA) = c;
+  while ((MMIO_REG8(_UART_CTRL) & _UART_STATUS_READY) == 0) { }
+  MMIO_REG8(_UART_CTRL) = _UART_CTRL_WRITE_STROBE;
+  MMIO_REG8(_UART_CTRL) = _UART_CTRL_WRITE_STROBE;
+  MMIO_REG8(_UART_CTRL) = _UART_CTRL_WRITE_STROBE;
+  MMIO_REG8(_UART_CTRL) = 0;
+}
+
 void _uart_write(const char *buf, size_t count)
 {
   const char *src = (const char *) buf;
   for (size_t i=0;i<count;++i)
-    {
-      char c = *src++;
-      MMIO_REG8(_UART_DATA) = c;
-      while ((MMIO_REG8(_UART_CTRL) & _UART_STATUS_READY) == 0) { }
-      MMIO_REG8(_UART_CTRL) = _UART_CTRL_WRITE_STROBE;
-      MMIO_REG8(_UART_CTRL) = _UART_CTRL_WRITE_STROBE;
-      MMIO_REG8(_UART_CTRL) = _UART_CTRL_WRITE_STROBE;
-      MMIO_REG8(_UART_CTRL) = 0;
-    }
- }
+    _uart_putchar(*src++);
+}

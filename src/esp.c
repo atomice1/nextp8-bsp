@@ -4,6 +4,11 @@
  * ESP8266 AT command interface for nextp8
  */
 
+/* Set to 1 to log ESP traffic and diagnostics to the Pi UART console:
+ * bytes sent are shown after "> ", bytes received after "< " (non-printable
+ * bytes as '.'), and "[esp] ..." lines report baud sync and init results. */
+#define ESP_DEBUG 1
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -28,6 +33,54 @@
 /* ESP8266 initialization state */
 static bool esp_initialized = false;
 
+#if ESP_DEBUG
+/* Direction of the last byte echoed (false = read, true = write) */
+static bool esp_debug_write_direction = false;
+
+static void esp_debug_echo(bool write, unsigned char byte)
+{
+    if (write != esp_debug_write_direction) {
+        _uart_write(write ? "\n> " : "\n< ", 3);
+        esp_debug_write_direction = write;
+    }
+    if (byte == '\r')
+        _uart_write("\\r", 2);
+    else if (byte == '\n')
+        _uart_write("\\n", 2);
+    else
+        _uart_putchar((byte >= 32 && byte < 127) ? byte : '.');
+}
+
+static void esp_debug_str(const char *str)
+{
+    _uart_write(str, strlen(str));
+}
+
+static void esp_debug_uint(unsigned long v)
+{
+    char buf[12];
+    int i = sizeof(buf);
+    buf[--i] = '\0';
+    do {
+        buf[--i] = '0' + (char)(v % 10);
+        v /= 10;
+    } while (v && i > 0);
+    esp_debug_str(&buf[i]);
+}
+
+/* Start a diagnostic line, on a line of its own */
+static void esp_debug_begin(void)
+{
+    esp_debug_str("\n[esp] ");
+    /* Force a fresh "> "/"< " marker after the message */
+    esp_debug_write_direction = !esp_debug_write_direction;
+}
+
+#define ESP_DEBUG_ECHO(write, byte) esp_debug_echo(write, byte)
+#else
+#define ESP_DEBUG_ECHO(write, byte) ((void)0)
+#endif
+
 /* Write a single byte to ESP8266 UART */
 int _esp_write_byte(unsigned char byte)
 {
@@ -50,6 +103,8 @@ int _esp_write_byte(unsigned char byte)
     MMIO_REG8(_ESP_CTRL) = ESP_CTRL_WRITE_STROBE;
     MMIO_REG8(_ESP_CTRL) = 0;
 
+    ESP_DEBUG_ECHO(true, byte);
+
     return 0;
 }
 
@@ -69,6 +124,8 @@ int _esp_read_byte(unsigned char *byte, unsigned timeout_us)
             MMIO_REG8(_ESP_CTRL) = ESP_CTRL_READ_STROBE;
             MMIO_REG8(_ESP_CTRL) = ESP_CTRL_READ_STROBE;
             MMIO_REG8(_ESP_CTRL) = 0;
+
+            ESP_DEBUG_ECHO(false, *byte);
 
             return 0;
         }
@@ -510,9 +567,30 @@ static unsigned esp_detect(unsigned long guess)
 static bool esp_detect_and_tune(unsigned long guess)
 {
     unsigned div = esp_detect(guess);
+#if ESP_DEBUG
+    esp_debug_begin();
+    if (div == 0) {
+        esp_debug_str(esp_rx_seen ? "no reply at any rate"
+                                  : "nothing received: no ESP?");
+    } else {
+        esp_debug_str("answers at divisor ");
+        esp_debug_uint(div);
+        esp_debug_str(" (");
+        esp_debug_uint(esp_bps(div));
+        esp_debug_str(" bps)");
+    }
+#endif
     if (div == 0)
         return false;
     esp_finetune(div);
+#if ESP_DEBUG
+    esp_debug_begin();
+    esp_debug_str("tuned to divisor ");
+    esp_debug_uint(esp_cur_div);
+    esp_debug_str(" (");
+    esp_debug_uint(esp_cur_bps);
+    esp_debug_str(" bps)");
+#endif
     return true;
 }
 
@@ -562,6 +640,15 @@ int _esp_set_baud_rate(void)
             break;
         }
     }
+#if ESP_DEBUG
+    esp_debug_begin();
+    if (sent) {
+        esp_debug_str("rate change accepted: ");
+        esp_debug_str(set_cmds[i]);
+    } else {
+        esp_debug_str("rate change rejected");
+    }
+#endif
     if (!sent)
         goto fail;
 
@@ -570,6 +657,10 @@ int _esp_set_baud_rate(void)
         return 0;
 
 fail:
+#if ESP_DEBUG
+    esp_debug_begin();
+    esp_debug_str("baud sync failed, forcing 115200");
+#endif
     esp_set_div(esp_divisor(ESP_TARGET_BPS));
     esp_flush(esp_char_timeout_us());
     errno = ENODEV;
@@ -577,37 +668,70 @@ fail:
 }
 
 /* Initialize ESP8266 module */
+#if ESP_DEBUG
+static int esp_init_step(const char *cmd)
+{
+    int ret = _esp_send_at_command(cmd, "OK", AT_TIMEOUT_US);
+    if (ret < 0) {
+        int saved_errno = errno;
+        esp_debug_begin();
+        esp_debug_str("init: ");
+        esp_debug_str(cmd);
+        esp_debug_str(" failed, errno ");
+        esp_debug_uint((unsigned long)saved_errno);
+        errno = saved_errno;
+    }
+    return ret;
+}
+#else
+#define esp_init_step(cmd) _esp_send_at_command(cmd, "OK", AT_TIMEOUT_US)
+#endif
+
 int _esp_init(void)
 {
     if (esp_initialized) {
         return 0;
     }
 
+#if ESP_DEBUG
+    esp_debug_begin();
+    esp_debug_str("init: syncing baud rate");
+#endif
+
     /* Find the ESP's current rate and bring it (and us) to 115200 */
     if (_esp_set_baud_rate() < 0) {
+#if ESP_DEBUG
+        esp_debug_begin();
+        esp_debug_str("init: baud sync failed");
+#endif
         return -1;
     }
 
     /* Test AT communication */
-    if (_esp_send_at_command("AT", "OK", AT_TIMEOUT_US) < 0) {
+    if (esp_init_step("AT") < 0) {
         errno = ENODEV;
         return -1;
     }
 
     /* Disable echo */
-    if (_esp_send_at_command("ATE0", "OK", AT_TIMEOUT_US) < 0) {
+    if (esp_init_step("ATE0") < 0) {
         return -1;
     }
 
     /* Set Wi-Fi mode to station (1) */
-    if (_esp_send_at_command("AT+CWMODE=1", "OK", AT_TIMEOUT_US) < 0) {
+    if (esp_init_step("AT+CWMODE=1") < 0) {
         return -1;
     }
 
     /* Enable single connection mode */
-    if (_esp_send_at_command("AT+CIPMUX=0", "OK", AT_TIMEOUT_US) < 0) {
+    if (esp_init_step("AT+CIPMUX=0") < 0) {
         return -1;
     }
+
+#if ESP_DEBUG
+    esp_debug_begin();
+    esp_debug_str("init: OK");
+#endif
 
     esp_initialized = true;
     return 0;
