@@ -4,10 +4,16 @@
  * ESP8266 AT command interface for nextp8
  */
 
-/* Set to 1 to log ESP traffic and diagnostics to the Pi UART console:
- * bytes sent are shown after "> ", bytes received after "< " (non-printable
- * bytes as '.'), and "[esp] ..." lines report baud sync and init results. */
-#define ESP_DEBUG 1
+/* Uncomment to print "[esp] ..." diagnostics to the Pi UART console:
+ * the rate found by the baud sync, whether the ESP accepted 115200, and
+ * which _esp_init step failed. */
+// #define ESP_DEBUG
+
+/* Uncomment (together with ESP_DEBUG) to also echo every byte of ESP
+ * traffic: bytes sent after "> ", bytes received after "< ", non-printable
+ * bytes as '.'.  Echoing slows reading enough to overflow the ESP RX FIFO
+ * during bulk transfers, so use it only for AT command debugging. */
+// #define ESP_DEBUG_ECHO
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -33,10 +39,11 @@
 /* ESP8266 initialization state */
 static bool esp_initialized = false;
 
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
 /* Direction of the last byte echoed (false = read, true = write) */
 static bool esp_debug_write_direction = false;
 
+#ifdef ESP_DEBUG_ECHO
 static void esp_debug_echo(bool write, unsigned char byte)
 {
     if (write != esp_debug_write_direction) {
@@ -50,6 +57,7 @@ static void esp_debug_echo(bool write, unsigned char byte)
     else
         _uart_putchar((byte >= 32 && byte < 127) ? byte : '.');
 }
+#endif
 
 static void esp_debug_str(const char *str)
 {
@@ -76,9 +84,13 @@ static void esp_debug_begin(void)
     esp_debug_write_direction = !esp_debug_write_direction;
 }
 
-#define ESP_DEBUG_ECHO(write, byte) esp_debug_echo(write, byte)
+#ifdef ESP_DEBUG_ECHO
+#define ESP_DEBUG_ECHO_BYTE(write, byte) esp_debug_echo(write, byte)
 #else
-#define ESP_DEBUG_ECHO(write, byte) ((void)0)
+#define ESP_DEBUG_ECHO_BYTE(write, byte) ((void)0)
+#endif
+#else
+#define ESP_DEBUG_ECHO_BYTE(write, byte) ((void)0)
 #endif
 
 /* Write a single byte to ESP8266 UART */
@@ -103,7 +115,7 @@ int _esp_write_byte(unsigned char byte)
     MMIO_REG8(_ESP_CTRL) = ESP_CTRL_WRITE_STROBE;
     MMIO_REG8(_ESP_CTRL) = 0;
 
-    ESP_DEBUG_ECHO(true, byte);
+    ESP_DEBUG_ECHO_BYTE(true, byte);
 
     return 0;
 }
@@ -125,7 +137,7 @@ int _esp_read_byte(unsigned char *byte, unsigned timeout_us)
             MMIO_REG8(_ESP_CTRL) = ESP_CTRL_READ_STROBE;
             MMIO_REG8(_ESP_CTRL) = 0;
 
-            ESP_DEBUG_ECHO(false, *byte);
+            ESP_DEBUG_ECHO_BYTE(false, *byte);
 
             return 0;
         }
@@ -567,7 +579,7 @@ static unsigned esp_detect(unsigned long guess)
 static bool esp_detect_and_tune(unsigned long guess)
 {
     unsigned div = esp_detect(guess);
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
     esp_debug_begin();
     if (div == 0) {
         esp_debug_str(esp_rx_seen ? "no reply at any rate"
@@ -583,7 +595,7 @@ static bool esp_detect_and_tune(unsigned long guess)
     if (div == 0)
         return false;
     esp_finetune(div);
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
     esp_debug_begin();
     esp_debug_str("tuned to divisor ");
     esp_debug_uint(esp_cur_div);
@@ -640,7 +652,7 @@ int _esp_set_baud_rate(void)
             break;
         }
     }
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
     esp_debug_begin();
     if (sent) {
         esp_debug_str("rate change accepted: ");
@@ -657,7 +669,7 @@ int _esp_set_baud_rate(void)
         return 0;
 
 fail:
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
     esp_debug_begin();
     esp_debug_str("baud sync failed, forcing 115200");
 #endif
@@ -668,7 +680,7 @@ fail:
 }
 
 /* Initialize ESP8266 module */
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
 static int esp_init_step(const char *cmd)
 {
     int ret = _esp_send_at_command(cmd, "OK", AT_TIMEOUT_US);
@@ -693,14 +705,14 @@ int _esp_init(void)
         return 0;
     }
 
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
     esp_debug_begin();
     esp_debug_str("init: syncing baud rate");
 #endif
 
     /* Find the ESP's current rate and bring it (and us) to 115200 */
     if (_esp_set_baud_rate() < 0) {
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
         esp_debug_begin();
         esp_debug_str("init: baud sync failed");
 #endif
@@ -728,7 +740,7 @@ int _esp_init(void)
         return -1;
     }
 
-#if ESP_DEBUG
+#ifdef ESP_DEBUG
     esp_debug_begin();
     esp_debug_str("init: OK");
 #endif
