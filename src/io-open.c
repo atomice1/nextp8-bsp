@@ -24,6 +24,30 @@
 #include <errno.h>
 #include "io.h"
 
+/* Uncomment to log every open() and its result to the Pi UART console.
+ * The name is printed before the open starts, so an open that never
+ * returns (e.g. waiting on an error screen) is still visible. */
+// #define IO_OPEN_DEBUG
+
+#ifdef IO_OPEN_DEBUG
+extern void _uart_write(const char *buf, size_t count);
+
+static void io_open_debug_str(const char *str)
+{
+  _uart_write(str, strlen(str));
+}
+
+static void io_open_debug_result(int ret, int err)
+{
+  char num[32];
+  if (ret < 0)
+    snprintf(num, sizeof(num), " -> %d, errno %d\n", ret, err);
+  else
+    snprintf(num, sizeof(num), " -> fd %d\n", ret);
+  io_open_debug_str(num);
+}
+#endif
+
 /*
  * open -- Open a file.
  * input parameters:
@@ -59,7 +83,15 @@ int open (const char *fname, int flags, ...)
       errno = ENFILE;
       return -1;
     }
+#ifdef IO_OPEN_DEBUG
+  io_open_debug_str("\n[open] ");
+  io_open_debug_str(fname);
+  io_open_debug_str(" ...");
+#endif
   ret = _fatfs_open(&_files[fd], fname, flags, mode);
+#ifdef IO_OPEN_DEBUG
+  io_open_debug_result(ret != 0 ? ret : fd, errno);
+#endif
   if (ret != 0)
     return ret;
   return fd;

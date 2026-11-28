@@ -25,6 +25,9 @@
 #include "nextp8.h"
 #include "sdblockdevice.h"
 
+/* Uncomment to log disk_initialize calls to the Pi UART console */
+// #define DISK_DEBUG
+
 #define SPI_FREQUENCY 11000000
 
 int _ignore_sdcard_errors;
@@ -102,6 +105,13 @@ DSTATUS disk_initialize (
     if (pdrv < 0 || pdrv > 1)
         return STA_NODISK;
     if (!sd_initialized[pdrv]) {
+#ifdef DISK_DEBUG
+        {
+            const char *msg = pdrv == 0 ? "\n[disk] disk_initialize(pdrv 0, volume D:)\n"
+                                        : "\n[disk] disk_initialize(pdrv 1, volume C:)\n";
+            _uart_write(msg, strlen(msg));
+        }
+#endif
         _sd_construct(&sd[pdrv], pdrv, SPI_FREQUENCY, false);
         int res = _sd_init(&sd[pdrv]);
         if (res == SD_BLOCK_DEVICE_OK) {
